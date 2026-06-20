@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f380f">
+<title>Pocket Monsters — Verdant Quest</title>
+<style>
+  :root{
+    --gb0:#0f380f; --gb1:#306230; --gb2:#8bac0f; --gb3:#9bbc0f;
+    --ink:#0f380f; --panel:#e8f0c8;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none;}
+  html,body{margin:0;padding:0;height:100%;background:#111;overflow:hidden;
+    font-family:'Courier New',monospace;touch-action:none;overscroll-behavior:none;}
+  #game{
+    position:fixed; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:flex-start;
+    background:radial-gradient(circle at 50% 0%,#1b1b1b,#000);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #screenWrap{
+    position:relative; width:100%; max-width:520px; margin-top:6px;
+    background:var(--gb0); border-radius:10px; padding:8px;
+    box-shadow:0 0 0 3px #555, 0 8px 24px rgba(0,0,0,.6);
+  }
+  canvas{
+    display:block; width:100%; image-rendering:pixelated;
+    image-rendering:crisp-edges; background:var(--gb3); border-radius:4px;
+    border:3px solid #0a280a;
+  }
+  #brand{color:#8bac0f;font-size:11px;text-align:center;letter-spacing:2px;
+    margin:4px 0 0;text-transform:uppercase;opacity:.8;}
+
+  /* Controls */
+  #controls{
+    width:100%; max-width:520px; flex:1; display:flex;
+    align-items:center; justify-content:space-between;
+    padding:10px 14px; gap:10px;
+  }
+  #dpad{position:relative; width:150px; height:150px; flex:0 0 auto;}
+  .dbtn{position:absolute; background:#2a2a2a; border:2px solid #000;
+    color:#9bbc0f; font-size:20px; display:flex; align-items:center;
+    justify-content:center; width:50px; height:50px;
+    box-shadow:0 3px 0 #000; touch-action:none;}
+  .dbtn:active{box-shadow:0 1px 0 #000; transform:translateY(2px);}
+  #up{left:50px;top:0;border-radius:8px 8px 0 0;}
+  #down{left:50px;top:100px;border-radius:0 0 8px 8px;}
+  #left{left:0;top:50px;border-radius:8px 0 0 8px;}
+  #right{left:100px;top:50px;border-radius:0 8px 8px 0;}
+  #dcenter{left:50px;top:50px;width:50px;height:50px;background:#2a2a2a;}
+  #abwrap{display:flex; flex-direction:column; align-items:flex-end; gap:14px;}
+  #abrow{display:flex; gap:18px; align-items:center;}
+  .abtn{width:64px;height:64px;border-radius:50%;border:2px solid #000;
+    color:#fff;font-weight:bold;font-size:20px;display:flex;
+    align-items:center;justify-content:center;box-shadow:0 4px 0 #000;
+    touch-action:none;}
+  .abtn:active{box-shadow:0 1px 0 #000;transform:translateY(3px);}
+  #btnA{background:#b03030;} #btnB{background:#30559b;}
+  .smallrow{display:flex; gap:12px;}
+  .sbtn{background:#444;color:#ccc;border:2px solid #000;border-radius:14px;
+    padding:6px 14px;font-size:11px;letter-spacing:1px;box-shadow:0 3px 0 #000;
+    touch-action:none;text-transform:uppercase;}
+  .sbtn:active{box-shadow:0 1px 0 #000;transform:translateY(2px);}
+  .lbl{font-size:10px;color:#888;text-align:center;margin-top:2px;}
+  @media (min-width:760px){
+    #controls{max-width:520px;}
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="screenWrap">
+    <canvas id="cv" width="160" height="144"></canvas>
+    <div id="brand">Pocket Monsters · Verdant Quest</div>
+  </div>
+  <div id="controls">
+    <div id="dpad">
+      <div class="dbtn" id="up" data-dir="up">▲</div>
+      <div class="dbtn" id="left" data-dir="left">◀</div>
+      <div class="dbtn" id="dcenter"></div>
+      <div class="dbtn" id="right" data-dir="right">▶</div>
+      <div class="dbtn" id="down" data-dir="down">▼</div>
+    </div>
+    <div id="abwrap">
+      <div class="smallrow">
+        <div><div class="sbtn" id="btnStart" data-k="start">Start</div><div class="lbl">Menu</div></div>
+      </div>
+      <div id="abrow">
+        <div><div class="abtn" id="btnB" data-k="b">B</div><div class="lbl">Back</div></div>
+        <div><div class="abtn" id="btnA" data-k="a">A</div><div class="lbl">OK</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ============================================================
+   Pocket Monsters — Verdant Quest
+   A self-contained old-school monster RPG. All original creatures.
+   ============================================================ */
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const W = 160, H = 144, TILE = 16;
+
+// Game Boy palette
+const PAL = ['#0f380f','#306230','#8bac0f','#9bbc0f'];
+function P(i){return PAL[i];}
+
+/* ---------------- Pixel sprite helper ---------------- */
+// sprite = array of strings, chars index into a color map (' ' = transparent)
+function drawSprite(rows, colors, dx, dy, scale){
+  scale = scale||1;
+  for(let y=0;y<rows.length;y++){
+    const row = rows[y];
+    for(let x=0;x<row.length;x++){
+      const c = row[x];
+      if(c===' '||c==='.') continue;
+      ctx.fillStyle = colors[c];
+      ctx.fillRect(dx+x*scale, dy+y*scale, scale, scale);
+    }
+  }
+}
+
+/* ---------------- Creatures (original designs) ---------------- */
+// Types: Fire, Water, Grass, Spark, Normal, Rock
+const TYPE_CHART = {
+  Fire:   {Grass:2, Water:.5, Fire:.5, Rock:.5, Spark:1, Normal:1},
+  Water:  {Fire:2, Rock:2, Water:.5, Grass:.5, Spark:1, Normal:1},
+  Grass:  {Water:2, Rock:2, Fire:.5, Grass:.5, Spark:1, Normal:1},
+  Spark:  {Water:2, Fire:1, Grass:.5, Spark:.5, Rock:.5, Normal:1},
+  Rock:   {Fire:2, Spark:1, Water:.5, Grass:.5, Rock:1, Normal:1},
+  Normal: {Fire:1, Water:1, Grass:1, Spark:1, Rock:.5, Normal:1},
+};
+function typeMult(atkType, defType){
+  return (TYPE_CHART[atkType] && TYPE_CHART[atkType][defType]) || 1;
+}
+
+// Compact creature sprites (14x14). Color keys: see each colors map.
+const SPRITES = {
+  Emberpup: { // fire fox pup - orange/red
+    colors:{o:'#e07a30',r:'#b03020',y:'#f4c430',k:'#3a1a0a',w:'#fff'},
+    px:[
+      "  o        o  ",
+      " oo   oo   oo ",
+      " oro oooo oro ",
+      "  ooooooooo  ",
+      " ooooooooooo ",
+      "oo k ooo k oo",
+      "oo k ooo k oo",
+      "ooooowwwooooo",
+      " ooooowoooo o",
+      " ooo ooo ooo ",
+      "  yy ooo yy  ",
+      "  yy o o yy  ",
+      "   y o o y   ",
+      "     y y     ",
+    ]
+  },
+  Aquafin: { // water tadpole/fish - blue
+    colors:{b:'#3a7bd5',c:'#7fc7ff',k:'#10204a',w:'#fff',y:'#f4c430'},
+    px:[
+      "    bbbbbb    ",
+      "  bbccccccbb  ",
+      " bccccccccccb ",
+      " bckcccccckcb ",
+      "bcckwcccwkccb b",
+      "bccccccccccc bb",
+      "bccccyyccccc b ",
+      "bcccccccccccb  ",
+      " bccccccccccb b",
+      " bbccccccccb bb",
+      "  bbccccccb b  ",
+      "    bbbbbb bb  ",
+      "      b  b b   ",
+      "       bb      ",
+    ]
+  },
+  Leaflet: { // grass dino - green
+    colors:{g:'#3fa34d',d:'#236b2e',y:'#f4c430',k:'#0c2a12',w:'#fff'},
+    px:[
+      "   d     d   ",
+      "  dgd   dgd  ",
+      "  dggddddgd  ",
+      " ddgggggggdd ",
+      " dggggggggdg ",
+      "dggkggggkggd ",
+      "dggkggggkggd ",
+      "dgggwggwgggd ",
+      "dggggggggggd ",
+      " dgggggggggd ",
+      " dggd ggg dgd",
+      " dgd  ggg  dd",
+      "  d   g g    ",
+      "      d d    ",
+    ]
+  },
+  Sparkit: { // electric rodent - yellow
+    colors:{y:'#f4d000',o:'#e0a000',k:'#2a2000',w:'#fff',r:'#c03030'},
+    px:[
+      " k         k ",
+      " ky       yk ",
+      "  ky     yk  ",
+      "  yyyyyyyyy  ",
+      " yyyyyyyyyyy ",
+      "yykyyyyyyk yy",
+      "yykyyyyyyk yy",
+      "yyyyrwwryyyyy",
+      " yyyrwwryyyy ",
+      " yyyyyyyyyy y",
+      "  yyo  oyy yy",
+      "  yyo  oyy y ",
+      "   yo  oy    ",
+      "   o    o    ",
+    ]
+  },
+  Pebblin: { // rock golem - grey/brown
+    colors:{g:'#8a8a7a',d:'#5a5a4a',k:'#202018',w:'#fff',b:'#b0a080'},
+    px:[
+      "   ddddddd   ",
+      "  dgggggggd  ",
+      " dggbbbbbggd ",
+      " dgbggggggbd ",
+      "dggkggggkggd ",
+      "dggkggggkggd ",
+      "dgggggwgggggd",
+      "dggggwwwggggd",
+      "dgbggggggbgd ",
+      " dgggggggggd ",
+      " ddggdddggdd ",
+      "  dgd   dgd  ",
+      "  dd     dd  ",
+      "  d       d  ",
+    ]
+  },
+  Tweetle: { // normal bird - brown/tan early route mon
+    colors:{b:'#9a6a3a',t:'#c89a5a',k:'#241200',w:'#fff',o:'#e07a30'},
+    px:[
+      "      bb     ",
+      "     bttb    ",
+      "    bttttb   ",
+      "   bttkttbb  ",
+      "  bttwttkttb ",
+      " bttttooottb ",
+      " btttooottttb",
+      " bttttttttttb",
+      "  bttttttttb ",
+      "  bttttttttb ",
+      "   btt  ttb  ",
+      "   bo    ob  ",
+      "    o    o   ",
+      "   oo    oo  ",
+    ]
+  },
+  Cindermane: { // fire evolution - bigger
+    colors:{o:'#e05a20',r:'#a02010',y:'#f4c430',k:'#2a1208',w:'#fff'},
+    px:[
+      " r  r   r  r ",
+      "ro ror rro or",
+      " roooooooor  ",
+      " oooooooooo  ",
+      "ooooooooooooo",
+      "ookoooookoo o",
+      "ookoooookoo  ",
+      "oooowwwwooooo",
+      "ooorwwwwrooo ",
+      " oooooooooo  ",
+      " ooyy  yyoo  ",
+      " oyy    yyo  ",
+      "  y      y   ",
+      " yy      yy  ",
+    ]
+  },
+};
+
+/* ---------------- Species data ---------------- */
+const MOVES = {
+  Tackle:   {type:'Normal', power:35, name:'Tackle'},
+  Scratch:  {type:'Normal', power:35, name:'Scratch'},
+  Ember:    {type:'Fire',   power:42, name:'Ember'},
+  Flamebite:{type:'Fire',   power:60, name:'Flamebite'},
+  Bubble:   {type:'Water',  power:42, name:'Bubble'},
+  AquaJet:  {type:'Water',  power:60, name:'Aqua Jet'},
+  Vine:     {type:'Grass',  power:42, name:'Vine Whip'},
+  LeafBlade:{type:'Grass',  power:60, name:'Leaf Blade'},
+  Spark:    {type:'Spark',  power:42, name:'Spark'},
+  Thunder:  {type:'Spark',  power:60, name:'Thunder'},
+  RockToss: {type:'Rock',   power:42, name:'Rock Toss'},
+  Boulder:  {type:'Rock',   power:60, name:'Boulder'},
+  Gust:     {type:'Normal', power:40, name:'Gust'},
+  Quick:    {type:'Normal', power:40, name:'Quick Attack'},
+};
+
+const SPECIES = {
+  Emberpup:   {name:'Emberpup',   type:'Fire',   base:{hp:39,atk:13,def:9,spd:13}, moves:['Scratch','Ember'],  learn:{8:'Quick',14:'Flamebite'}, evolve:{lvl:16,into:'Cindermane'}, sprite:'Emberpup'},
+  Cindermane: {name:'Cindermane', type:'Fire',   base:{hp:58,atk:18,def:13,spd:16},moves:['Scratch','Ember','Quick','Flamebite'], sprite:'Cindermane'},
+  Aquafin:    {name:'Aquafin',    type:'Water',  base:{hp:44,atk:11,def:12,spd:11}, moves:['Tackle','Bubble'],  learn:{8:'Quick',14:'AquaJet'}, sprite:'Aquafin'},
+  Leaflet:    {name:'Leaflet',    type:'Grass',  base:{hp:45,atk:12,def:12,spd:10}, moves:['Tackle','Vine'],    learn:{8:'Quick',14:'LeafBlade'}, sprite:'Leaflet'},
+  Sparkit:    {name:'Sparkit',    type:'Spark',  base:{hp:35,atk:12,def:8,spd:18},  moves:['Tackle','Spark'],   learn:{12:'Thunder'}, sprite:'Sparkit'},
+  Pebblin:    {name:'Pebblin',    type:'Rock',   base:{hp:48,atk:14,def:18,spd:6},  moves:['Tackle','RockToss'],learn:{14:'Boulder'}, sprite:'Pebblin'},
+  Tweetle:    {name:'Tweetle',    type:'Normal', base:{hp:40,atk:10,def:9,spd:14},  moves:['Tackle','Gust'],    learn:{10:'Quick'}, sprite:'Tweetle'},
+};
+
+// Wild pool for tall grass
+const WILD_POOL = [
+  {sp:'Tweetle', min:2, max:5, w:35},
+  {sp:'Sparkit', min:3, max:6, w:20},
+  {sp:'Pebblin', min:3, max:7, w:20},
+  {sp:'Leaflet', min:3, max:6, w:8},
+  {sp:'Aquafin', min:3, max:6, w:8},
+  {sp:'Emberpup',min:3, max:6, w:9},
+];
+
+/* ---------------- Monster instances ---------------- */
+function statAt(base, lvl, isHp){
+  if(isHp) return Math.floor((2*base*lvl)/100) + lvl + 10;
+  return Math.floor((2*base*lvl)/100) + 5;
+}
+function xpForLevel(l){ return l*l*l; } // cubic curve
+function makeMon(spKey, lvl){
+  const sp = SPECIES[spKey];
+  const mon = {
+    key:spKey, name:sp.name, type:sp.type, lvl:lvl,
+    maxhp:statAt(sp.base.hp,lvl,true),
+    atk:statAt(sp.base.atk,lvl), def:statAt(sp.base.def,lvl), spd:statAt(sp.base.spd,lvl),
+    moves:[...sp.moves], xp:xpForLevel(lvl), status:null,
+  };
+  // apply learnset up to level
+  if(sp.learn){
+    for(const L in sp.learn){ if(lvl>=+L && !mon.moves.includes(sp.learn[L])) mon.moves.push(sp.learn[L]); }
+  }
+  if(mon.moves.length>4) mon.moves = mon.moves.slice(-4);
+  mon.hp = mon.maxhp;
+  return mon;
+}
+// Recompute max/atk/def/spd from current level & species WITHOUT touching current hp
+function recalcStats(mon){
+  const sp = SPECIES[mon.key];
+  mon.maxhp = statAt(sp.base.hp,mon.lvl,true);
+  mon.atk = statAt(sp.base.atk,mon.lvl);
+  mon.def = statAt(sp.base.def,mon.lvl);
+  mon.spd = statAt(sp.base.spd,mon.lvl);
+}
+// Full recalc that keeps the same HP fraction (used on evolution)
+function recalc(mon){
+  const pct = mon.hp/mon.maxhp;
+  recalcStats(mon);
+  mon.hp = Math.max(1,Math.round(mon.maxhp*pct));
+}
+
+/* ---------------- World map ---------------- */
+// Tiles: 0 grass,1 tall grass,2 tree,3 water,4 path,5 fence,6 flower,7 sign,8 house,9 ledge
+const MAP_W = 24, MAP_H = 22;
+const MAP = (
+  "222222222222222222222222"+
+  "200000000044220000000002"+
+  "200600000044000111600002"+
+  "200000800844000111100002"+
+  "200000000044000111100002"+
+  "244444444444444444444442"+
+  "200080000044000333304002"+
+  "201110000044000333304002"+
+  "201110000044000333304002"+
+  "201110000044444444444442"+
+  "200000000044000000004002"+
+  "206000222244002222004002"+
+  "200111200044021112004002"+
+  "200111200044021112004002"+
+  "200111200044021112004002"+
+  "200111200044021112004002"+
+  "200000022244002222004002"+
+  "244444444444444444444442"+
+  "200111160000011111004002"+
+  "200111100000011111004002"+
+  "200000000000000000004002"+
+  "222222222222222222222222"
+);
+function tileAt(x,y){
+  if(x<0||y<0||x>=MAP_W||y>=MAP_H) return 2;
+  return +MAP[y*MAP_W+x];
+}
+function blocked(x,y){
+  const t = tileAt(x,y);
+  return t===2||t===3||t===5||t===8;
+}
+const ENCOUNTER_TILE = 1;
+
+/* ---------------- Game state ---------------- */
+const STATE = {TITLE:'title', STARTER:'starter', WORLD:'world', BATTLE:'battle', MENU:'menu', PARTY:'party', BAG:'bag', DIALOG:'dialog'};
+const game = {
+  state: STATE.TITLE,
+  player:{ x:5, y:5, dir:'down', px:5*TILE, py:5*TILE, moving:false, frame:0 },
+  party: [],
+  bag:{ potion:5, superpotion:2, ball:8 },
+  money: 1000,
+  steps:0,
+  dex:{}, // seen/caught
+  flags:{},
+};
+
+let dialogQueue = [];
+let onDialogDone = null;
+let menuIndex = 0;
+let starterIndex = 0;
+let prevState = null;
+
+/* ---------------- Input ---------------- */
+const keys = {};
+function press(k){ keys[k]=true; handlePress(k); }
+function release(k){ keys[k]=false; }
+
+document.addEventListener('keydown', e=>{
+  const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
+    z:'a',x:'b',Z:'a',X:'b',Enter:'start',' ':'a'};
+  const k=map[e.key]; if(k){ e.preventDefault(); if(!keys[k]) press(k); }
+});
+document.addEventListener('keyup', e=>{
+  const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',
+    z:'a',x:'b',Z:'a',X:'b',Enter:'start',' ':'a'};
+  const k=map[e.key]; if(k){ e.preventDefault(); release(k); }
+});
+
+function bindBtn(el, key){
+  const dir = el.dataset.dir;
+  const k = dir || el.dataset.k || key;
+  const down = e=>{ e.preventDefault(); press(k); };
+  const up = e=>{ e.preventDefault(); release(k); };
+  el.addEventListener('touchstart', down, {passive:false});
+  el.addEventListener('touchend', up, {passive:false});
+  el.addEventListener('touchcancel', up, {passive:false});
+  el.addEventListener('mousedown', down);
+  el.addEventListener('mouseup', up);
+  el.addEventListener('mouseleave', up);
+}
+['up','down','left','right'].forEach(d=>bindBtn(document.getElementById(d)));
+bindBtn(document.getElementById('btnA'));
+bindBtn(document.getElementById('btnB'));
+bindBtn(document.getElementById('btnStart'));
+
+/* ---------------- Dialog ---------------- */
+function say(lines, done){
+  dialogQueue = Array.isArray(lines)?[...lines]:[lines];
+  onDialogDone = done||null;
+  prevState = (game.state===STATE.DIALOG)?prevState:game.state;
+  game.state = STATE.DIALOG;
+}
+function advanceDialog(){
+  dialogQueue.shift();
+  if(dialogQueue.length===0){
+    game.state = prevState || STATE.WORLD;
+    const cb = onDialogDone; onDialogDone=null;
+    if(cb) cb();
+  }
+}
+
+/* ---------------- Press handling per-state ---------------- */
+function handlePress(k){
+  switch(game.state){
+    case STATE.TITLE:
+      if(k==='a'||k==='start'){ tryLoadOrStart(); }
+      break;
+    case STATE.STARTER:
+      if(k==='left') starterIndex=(starterIndex+2)%3;
+      else if(k==='right') starterIndex=(starterIndex+1)%3;
+      else if(k==='a') chooseStarter();
+      break;
+    case STATE.DIALOG:
+      if(k==='a'||k==='b'||k==='start') advanceDialog();
+      break;
+    case STATE.WORLD:
+      if(k==='start'){ openMenu(); }
+      else if(k==='a'){ interact(); }
+      break;
+    case STATE.MENU:
+      menuInput(k); break;
+    case STATE.PARTY:
+      partyInput(k); break;
+    case STATE.BAG:
+      bagInput(k); break;
+    case STATE.BATTLE:
+      battleInput(k); break;
+  }
+}
+
+/* ---------------- Title / Save ---------------- */
+const SAVE_KEY = 'verdantquest_save_v1';
+function tryLoadOrStart(){
+  const raw = localStorage.getItem(SAVE_KEY);
+  if(raw){
+    say(['Welcome back, Trainer!','Press A to continue.'], ()=>{
+      try{ loadGame(JSON.parse(raw)); }catch(e){ beginNew(); }
+    });
+  } else {
+    beginNew();
+  }
+}
+function beginNew(){
+  say([
+    "Hello! I'm Professor Birch.",
+    "Welcome to the world of Pocket Monsters!",
+    "These creatures live alongside us...",
+    "...and together we go on adventures!",
+    "First — pick your partner!",
+  ], ()=>{ game.state = STATE.STARTER; });
+}
+function chooseStarter(){
+  const starters = ['Emberpup','Aquafin','Leaflet'];
+  const key = starters[starterIndex];
+  const mon = makeMon(key,5);
+  game.party=[mon];
+  game.dex[key]={seen:true,caught:true};
+  prevState=STATE.WORLD;
+  say([`You chose ${mon.name}!`, "Your journey begins now.", "Walk into tall grass to find wild monsters!", "Press START for your menu."],
+    ()=>{ game.state=STATE.WORLD; saveGame(); });
+}
+
+function saveGame(){
+  const data = {player:game.player, party:game.party, bag:game.bag,
+    money:game.money, steps:game.steps, dex:game.dex, flags:game.flags};
+  try{ localStorage.setItem(SAVE_KEY, JSON.stringify(data)); }catch(e){}
+}
+function loadGame(d){
+  Object.assign(game.player, d.player);
+  game.party = d.party; game.bag=d.bag; game.money=d.money;
+  game.steps=d.steps||0; game.dex=d.dex||{}; game.flags=d.flags||{};
+  game.player.px = game.player.x*TILE; game.player.py=game.player.y*TILE;
+  game.player.moving=false;
+  game.state = STATE.WORLD;
+}
+
+/* ---------------- World movement ---------------- */
+const MOVE_SPEED = 2; // px per frame
+function tryMove(dir){
+  const p=game.player;
+  if(p.moving) return;
+  p.dir=dir;
+  let nx=p.x, ny=p.y;
+  if(dir==='up') ny--; else if(dir==='down') ny++;
+  else if(dir==='left') nx--; else if(dir==='right') nx++;
+  if(blocked(nx,ny)) { return; }
+  p.tx=nx; p.ty=ny; p.moving=true;
+}
+function updateWorld(){
+  const p=game.player;
+  if(game.state!==STATE.WORLD) return;
+  if(!p.moving){
+    if(keys.up) tryMove('up');
+    else if(keys.down) tryMove('down');
+    else if(keys.left) tryMove('left');
+    else if(keys.right) tryMove('right');
+  }
+  if(p.moving){
+    const tx=p.tx*TILE, ty=p.ty*TILE;
+    if(p.px<tx) p.px=Math.min(tx,p.px+MOVE_SPEED);
+    if(p.px>tx) p.px=Math.max(tx,p.px-MOVE_SPEED);
+    if(p.py<ty) p.py=Math.min(ty,p.py+MOVE_SPEED);
+    if(p.py>ty) p.py=Math.max(ty,p.py-MOVE_SPEED);
+    p.frame=(p.frame+1)%16;
+    if(p.px===tx&&p.py===ty){
+      p.x=p.tx; p.y=p.ty; p.moving=false; p.frame=0;
+      game.steps++;
+      if(game.steps%6===0) saveGame();
+      // encounter check
+      if(tileAt(p.x,p.y)===ENCOUNTER_TILE){
+        if(Math.random()<0.18) startWildBattle();
+      }
+    }
+  }
+}
+
+function interact(){
+  const p=game.player;
+  let nx=p.x, ny=p.y;
+  if(p.dir==='up')ny--; else if(p.dir==='down')ny++;
+  else if(p.dir==='left')nx--; else if(p.dir==='right')nx++;
+  const t=tileAt(nx,ny);
+  if(t===7){ say(["VERDANT TOWN","Route 1 lies north through the grass!"]); }
+  else if(t===8){ say(["It's a cozy house.","The door is locked. Adventure awaits outside!"]); }
+  else if(t===6){ say(["Pretty flowers. They smell sweet."]); }
+  else if(t===3){ say(["The water is clear and cool."]); }
+  else if(tileAt(p.x,p.y)===ENCOUNTER_TILE){ say(["Tall grass rustles around you..."]); }
+}
+
+/* ---------------- Menu system ---------------- */
+const MENU_ITEMS = ['Monsters','Bag','Save','Heal','Close'];
+function openMenu(){ prevState=STATE.WORLD; game.state=STATE.MENU; menuIndex=0; }
+function menuInput(k){
+  if(k==='up') menuIndex=(menuIndex+MENU_ITEMS.length-1)%MENU_ITEMS.length;
+  else if(k==='down') menuIndex=(menuIndex+1)%MENU_ITEMS.length;
+  else if(k==='b'||k==='start') game.state=STATE.WORLD;
+  else if(k==='a'){
+    const item=MENU_ITEMS[menuIndex];
+    if(item==='Monsters'){ game.state=STATE.PARTY; partyIndex=0; }
+    else if(item==='Bag'){ game.state=STATE.BAG; bagIndex=0; }
+    else if(item==='Save'){ saveGame(); say(["Game saved!"], ()=>{game.state=STATE.MENU;}); }
+    else if(item==='Heal'){
+      game.party.forEach(m=>{m.hp=m.maxhp; m.status=null;});
+      say(["Your monsters are","fully healed! (Rest spot)"], ()=>{game.state=STATE.MENU;});
+    }
+    else if(item==='Close') game.state=STATE.WORLD;
+  }
+}
+
+let partyIndex=0;
+function partyInput(k){
+  if(k==='up') partyIndex=(partyIndex+game.party.length-1)%game.party.length;
+  else if(k==='down') partyIndex=(partyIndex+1)%game.party.length;
+  else if(k==='b'||k==='start') game.state=STATE.MENU;
+}
+
+let bagIndex=0;
+function bagItems(){
+  return [
+    {key:'potion', name:'Potion', n:game.bag.potion, heal:25},
+    {key:'superpotion', name:'Super Potion', n:game.bag.superpotion, heal:60},
+    {key:'ball', name:'Poke Ball', n:game.bag.ball},
+  ];
+}
+function bagInput(k){
+  const items=bagItems();
+  if(k==='up') bagIndex=(bagIndex+items.length-1)%items.length;
+  else if(k==='down') bagIndex=(bagIndex+1)%items.length;
+  else if(k==='b'||k==='start') game.state=STATE.MENU;
+  else if(k==='a'){
+    const it=items[bagIndex];
+    if(it.key==='ball'){ say(["Save Poke Balls for","wild monsters in battle!"], ()=>{game.state=STATE.BAG;}); return; }
+    if(it.n<=0){ say(["You have none left!"], ()=>{game.state=STATE.BAG;}); return; }
+    // heal first hurt party member
+    const target = game.party.find(m=>m.hp<m.maxhp);
+    if(!target){ say(["No monster needs healing!"], ()=>{game.state=STATE.BAG;}); return; }
+    target.hp=Math.min(target.maxhp, target.hp+it.heal);
+    game.bag[it.key]--;
+    say([`Used ${it.name} on ${target.name}.`,"HP restored!"], ()=>{game.state=STATE.BAG;});
+  }
+}
+
+/* ---------------- Battle system ---------------- */
+const battle = {
+  enemy:null, active:0, menu:'main', // main, fight, item, run
+  selIndex:0, log:[], busy:false, isWild:true, canCatch:true,
+};
+const BATTLE_MENU=['Fight','Bag','Mon','Run'];
+
+function startWildBattle(){
+  const pick=weightedWild();
+  const lvl=rndInt(pick.min,pick.max);
+  battle.enemy=makeMon(pick.sp,lvl);
+  battle.active=firstAlive();
+  battle.menu='main'; battle.selIndex=0; battle.busy=false;
+  battle.isWild=true; battle.log=[];
+  game.dex[pick.sp]=game.dex[pick.sp]||{seen:true};
+  prevState=STATE.WORLD;
+  game.state=STATE.BATTLE;
+  battle.intro=true; battle.introT=0;
+  queueBattleMsg([`A wild ${battle.enemy.name} appeared!`], ()=>{ battle.menu='main'; });
+}
+function weightedWild(){
+  let total=WILD_POOL.reduce((s,e)=>s+e.w,0);
+  let r=Math.random()*total;
+  for(const e of WILD_POOL){ if(r<e.w) return e; r-=e.w; }
+  return WILD_POOL[0];
+}
+function firstAlive(){ return game.party.findIndex(m=>m.hp>0); }
+function activeMon(){ return game.party[battle.active]; }
+
+// battle message queue (separate from world dialog)
+let bmsg=[], bmsgDone=null;
+function queueBattleMsg(lines, done){ bmsg=[...lines]; bmsgDone=done; battle.busy=true; }
+function advanceBattleMsg(){
+  bmsg.shift();
+  if(bmsg.length===0){ battle.busy=false; const cb=bmsgDone; bmsgDone=null; if(cb) cb(); }
+}
+
+function battleInput(k){
+  if(battle.intro) return;
+  if(battle.busy){ if(k==='a'||k==='b') advanceBattleMsg(); return; }
+  if(battle.menu==='main'){
+    if(k==='up'||k==='down'||k==='left'||k==='right'){
+      const grid={up:0,right:1,left:2,down:3};
+      // map dpad to 2x2
+      if(k==='up') battle.selIndex=0;
+      else if(k==='down') battle.selIndex=3;
+      else if(k==='left') battle.selIndex=2;
+      else if(k==='right') battle.selIndex=1;
+    } else if(k==='a'){
+      const c=BATTLE_MENU[battle.selIndex];
+      if(c==='Fight'){ battle.menu='fight'; battle.selIndex=0; }
+      else if(c==='Bag'){ battle.menu='item'; battle.selIndex=0; }
+      else if(c==='Mon'){ battle.menu='switch'; battle.selIndex=0; }
+      else if(c==='Run'){ tryRun(); }
+    }
+  } else if(battle.menu==='fight'){
+    const mvs=activeMon().moves;
+    if(k==='up') battle.selIndex=(battle.selIndex+mvs.length-1)%mvs.length;
+    else if(k==='down') battle.selIndex=(battle.selIndex+1)%mvs.length;
+    else if(k==='b') battle.menu='main';
+    else if(k==='a'){ playerAttack(mvs[battle.selIndex]); }
+  } else if(battle.menu==='item'){
+    const opts=['Potion','Super Potion','Poke Ball','Back'];
+    if(k==='up') battle.selIndex=(battle.selIndex+opts.length-1)%opts.length;
+    else if(k==='down') battle.selIndex=(battle.selIndex+1)%opts.length;
+    else if(k==='b') battle.menu='main';
+    else if(k==='a') useBattleItem(opts[battle.selIndex]);
+  } else if(battle.menu==='switch'){
+    if(k==='up') battle.selIndex=(battle.selIndex+game.party.length-1)%game.party.length;
+    else if(k==='down') battle.selIndex=(battle.selIndex+1)%game.party.length;
+    else if(k==='b') battle.menu='main';
+    else if(k==='a'){ doSwitch(battle.selIndex); }
+  }
+}
+
+function moveOrder(){
+  const me=activeMon(), foe=battle.enemy;
+  return me.spd>=foe.spd ? ['p','e'] : ['e','p'];
+}
+function calcDamage(attacker, defender, move){
+  const m=MOVES[move];
+  const mult=typeMult(m.type, defender.type);
+  const stab = (m.type===attacker.type)?1.5:1;
+  const rand=0.85+Math.random()*0.15;
+  let dmg=Math.floor(((2*attacker.lvl/5+2)*m.power*attacker.atk/Math.max(1,defender.def))/12 * mult * stab * rand)+1;
+  return {dmg, mult};
+}
+
+function playerAttack(move){
+  battle.menu='main';
+  const order=moveOrder();
+  const seq=[];
+  for(const who of order){
+    seq.push(who);
+  }
+  runTurn(move, seq);
+}
+function runTurn(playerMove, order){
+  // build a chain of actions
+  let i=0;
+  function step(){
+    if(checkBattleEnd()) return;
+    if(i>=order.length){ battle.menu='main'; battle.selIndex=0; return; }
+    const who=order[i++];
+    if(who==='p'){
+      if(activeMon().hp<=0){ step(); return; }
+      const me=activeMon();
+      const {dmg,mult}=calcDamage(me, battle.enemy, playerMove);
+      battle.enemy.hp=Math.max(0,battle.enemy.hp-dmg);
+      const eff=effText(mult);
+      queueBattleMsg([`${me.name} used ${MOVES[playerMove].name}!`].concat(eff?[eff]:[]), ()=>{
+        if(battle.enemy.hp<=0){ enemyFainted(); }
+        else step();
+      });
+    } else {
+      if(battle.enemy.hp<=0){ step(); return; }
+      const foe=battle.enemy;
+      const fm=foe.moves[rndInt(0,foe.moves.length-1)];
+      const {dmg,mult}=calcDamage(foe, activeMon(), fm);
+      activeMon().hp=Math.max(0,activeMon().hp-dmg);
+      const eff=effText(mult);
+      queueBattleMsg([`Foe ${foe.name} used ${MOVES[fm].name}!`].concat(eff?[eff]:[]), ()=>{
+        if(activeMon().hp<=0){ playerFainted(step); }
+        else step();
+      });
+    }
+  }
+  step();
+}
+function effText(mult){
+  if(mult>1) return "It's super effective!";
+  if(mult<1) return "It's not very effective...";
+  return null;
+}
+
+function enemyFainted(){
+  const foe=battle.enemy;
+  const gain=Math.floor(foe.lvl*foe.lvl*1.5)+8;
+  queueBattleMsg([`Foe ${foe.name} fainted!`, `${activeMon().name} gained ${gain} XP!`], ()=>{
+    grantXP(activeMon(), gain, ()=>{ endBattle(true); });
+  });
+}
+function grantXP(mon, amount, done){
+  mon.xp+=amount;
+  let leveled=[];
+  while(mon.lvl<60 && mon.xp>=xpForLevel(mon.lvl+1)){
+    mon.lvl++;
+    const oldMax=mon.maxhp;
+    recalcStats(mon);
+    mon.hp += (mon.maxhp - oldMax); // gain the HP increase on level up
+    leveled.push(mon.lvl);
+    // learn moves
+    const sp=SPECIES[mon.key];
+    if(sp.learn && sp.learn[mon.lvl]){
+      const nm=sp.learn[mon.lvl];
+      if(!mon.moves.includes(nm)){
+        if(mon.moves.length<4) mon.moves.push(nm);
+        else mon.moves[3]=nm;
+        leveled.push('move:'+nm);
+      }
+    }
+    // evolve
+    if(sp.evolve && mon.lvl>=sp.evolve.lvl){
+      const into=sp.evolve.into;
+      leveled.push('evo:'+into);
+    }
+  }
+  if(leveled.length===0){ done(); return; }
+  const msgs=[];
+  let evoTarget=null;
+  leveled.forEach(l=>{
+    if(typeof l==='number') msgs.push(`${mon.name} grew to Lv.${l}!`);
+    else if(l.startsWith('move:')) msgs.push(`${mon.name} learned ${MOVES[l.slice(5)].name}!`);
+    else if(l.startsWith('evo:')) evoTarget=l.slice(4);
+  });
+  queueBattleMsg(msgs, ()=>{
+    if(evoTarget){
+      const oldName=mon.name;
+      mon.key=evoTarget; const nsp=SPECIES[evoTarget];
+      mon.name=nsp.name; mon.type=nsp.type; recalc(mon); mon.hp=mon.maxhp;
+      game.dex[evoTarget]={seen:true,caught:true};
+      queueBattleMsg([`What? ${oldName} is evolving!`,`${oldName} evolved into ${mon.name}!`], done);
+    } else done();
+  });
+}
+
+function playerFainted(cont){
+  queueBattleMsg([`${activeMon().name} fainted!`], ()=>{
+    const next=firstAlive();
+    if(next<0){ whiteout(); }
+    else {
+      battle.active=next;
+      queueBattleMsg([`Go, ${activeMon().name}!`], ()=>{ battle.menu='main'; battle.selIndex=0; });
+    }
+  });
+}
+function whiteout(){
+  queueBattleMsg(["All your monsters fainted!","You scurry back to town...","Your team was healed."], ()=>{
+    game.party.forEach(m=>{m.hp=m.maxhp;});
+    game.player.x=5; game.player.y=5; game.player.px=5*TILE; game.player.py=5*TILE;
+    game.player.moving=false;
+    game.state=STATE.WORLD; saveGame();
+  });
+}
+
+function doSwitch(idx){
+  if(idx===battle.active){ battle.menu='main'; return; }
+  if(game.party[idx].hp<=0){ queueBattleMsg(["That monster has fainted!"], ()=>{battle.menu='switch';}); return; }
+  battle.active=idx; battle.menu='main';
+  const order=['e']; // enemy gets a free hit
+  queueBattleMsg([`Go, ${activeMon().name}!`], ()=>{
+    const foe=battle.enemy;
+    const fm=foe.moves[rndInt(0,foe.moves.length-1)];
+    const {dmg,mult}=calcDamage(foe, activeMon(), fm);
+    activeMon().hp=Math.max(0,activeMon().hp-dmg);
+    queueBattleMsg([`Foe ${foe.name} used ${MOVES[fm].name}!`], ()=>{
+      if(activeMon().hp<=0) playerFainted(()=>{battle.menu='main';});
+      else { battle.menu='main'; battle.selIndex=0; }
+    });
+  });
+}
+
+function useBattleItem(opt){
+  if(opt==='Back'){ battle.menu='main'; return; }
+  if(opt==='Poke Ball'){ throwBall(); return; }
+  const map={'Potion':{key:'potion',heal:25},'Super Potion':{key:'superpotion',heal:60}};
+  const it=map[opt];
+  if(game.bag[it.key]<=0){ queueBattleMsg(["You have none left!"], ()=>{battle.menu='item';}); return; }
+  const me=activeMon();
+  if(me.hp>=me.maxhp){ queueBattleMsg([`${me.name} is already full!`], ()=>{battle.menu='item';}); return; }
+  game.bag[it.key]--;
+  me.hp=Math.min(me.maxhp, me.hp+it.heal);
+  battle.menu='main';
+  queueBattleMsg([`Used ${opt} on ${me.name}.`], ()=>{ enemyTurnOnly(); });
+}
+
+function throwBall(){
+  if(!battle.isWild){ queueBattleMsg(["You can't catch","another trainer's monster!"], ()=>{battle.menu='item';}); return; }
+  if(game.bag.ball<=0){ queueBattleMsg(["No Poke Balls left!"], ()=>{battle.menu='item';}); return; }
+  game.bag.ball--;
+  battle.menu='main';
+  const foe=battle.enemy;
+  const hpFactor=1-(foe.hp/foe.maxhp);
+  const chance=0.25 + hpFactor*0.55; // 25% full hp, up to 80% at low hp
+  queueBattleMsg(["You threw a Poke Ball!","...","..."], ()=>{
+    if(Math.random()<chance){
+      game.dex[foe.key]={seen:true,caught:true};
+      queueBattleMsg([`Gotcha! ${foe.name} was caught!`], ()=>{
+        if(game.party.length<6){ game.party.push(foe); queueBattleMsg([`${foe.name} joined your team!`], ()=>endBattle(true)); }
+        else queueBattleMsg([`${foe.name} was sent to storage.`], ()=>endBattle(true));
+      });
+    } else {
+      queueBattleMsg([`Oh no! ${foe.name} broke free!`], ()=>{ enemyTurnOnly(); });
+    }
+  });
+}
+
+function enemyTurnOnly(){
+  if(battle.enemy.hp<=0){ enemyFainted(); return; }
+  const foe=battle.enemy;
+  const fm=foe.moves[rndInt(0,foe.moves.length-1)];
+  const {dmg,mult}=calcDamage(foe, activeMon(), fm);
+  activeMon().hp=Math.max(0,activeMon().hp-dmg);
+  const eff=effText(mult);
+  queueBattleMsg([`Foe ${foe.name} used ${MOVES[fm].name}!`].concat(eff?[eff]:[]), ()=>{
+    if(activeMon().hp<=0) playerFainted(()=>{battle.menu='main';});
+    else { battle.menu='main'; battle.selIndex=0; }
+  });
+}
+
+function tryRun(){
+  if(!battle.isWild){ queueBattleMsg(["No! There's no running","from a trainer battle!"], ()=>{battle.menu='main';}); return; }
+  const me=activeMon(), foe=battle.enemy;
+  const chance = me.spd>=foe.spd ? 0.95 : 0.6;
+  if(Math.random()<chance){ queueBattleMsg(["Got away safely!"], ()=>endBattle(false)); }
+  else { queueBattleMsg(["Can't escape!"], ()=>{ enemyTurnOnly(); }); }
+}
+
+function checkBattleEnd(){ return false; }
+function endBattle(won){
+  battle.enemy=null;
+  game.state=STATE.WORLD;
+  saveGame();
+}
+
+/* ---------------- Helpers ---------------- */
+function rndInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+
+/* ============================================================
+   RENDERING
+   ============================================================ */
+function clear(c){ ctx.fillStyle=c||P(3); ctx.fillRect(0,0,W,H); }
+
+function drawTile(t,x,y){
+  // base
+  if(t===3){ ctx.fillStyle=P(1); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(0); ctx.fillRect(x+2,y+6,4,2); ctx.fillRect(x+9,y+11,4,2); return; }
+  ctx.fillStyle=P(3); ctx.fillRect(x,y,TILE,TILE);
+  if(t===0){ ctx.fillStyle=P(2); ctx.fillRect(x+3,y+4,2,2); ctx.fillRect(x+11,y+9,2,2); }
+  else if(t===1){ // tall grass
+    ctx.fillStyle=P(1);
+    for(let i=0;i<4;i++){ const gx=x+2+i*4; ctx.fillRect(gx,y+8,1,6); ctx.fillRect(gx-1,y+10,1,4); ctx.fillRect(gx+1,y+10,1,4); }
+    ctx.fillStyle=P(2); ctx.fillRect(x,y+13,TILE,3);
+  }
+  else if(t===2){ // tree
+    ctx.fillStyle=P(1); ctx.fillRect(x+2,y+1,12,11);
+    ctx.fillStyle=P(0); ctx.fillRect(x+4,y+3,2,2); ctx.fillRect(x+9,y+6,2,2);
+    ctx.fillStyle=P(0); ctx.fillRect(x+6,y+12,4,4);
+  }
+  else if(t===4){ // path
+    ctx.fillStyle=P(2); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(1); ctx.fillRect(x+1,y+1,2,2); ctx.fillRect(x+12,y+10,2,2);
+  }
+  else if(t===5){ // fence
+    ctx.fillStyle=P(2); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(0); ctx.fillRect(x+1,y+4,14,2); ctx.fillRect(x+3,y+1,2,12); ctx.fillRect(x+11,y+1,2,12);
+  }
+  else if(t===6){ // flowers
+    ctx.fillStyle=P(2); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(0); ctx.fillRect(x+3,y+3,3,3); ctx.fillRect(x+10,y+9,3,3);
+    ctx.fillStyle=P(1); ctx.fillRect(x+4,y+4,1,1); ctx.fillRect(x+11,y+10,1,1);
+  }
+  else if(t===7){ // sign
+    ctx.fillStyle=P(2); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(0); ctx.fillRect(x+3,y+2,10,8); ctx.fillStyle=P(1); ctx.fillRect(x+5,y+4,6,1); ctx.fillRect(x+5,y+6,6,1);
+    ctx.fillStyle=P(0); ctx.fillRect(x+7,y+10,2,4);
+  }
+  else if(t===8){ // house
+    ctx.fillStyle=P(2); ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=P(0); ctx.fillRect(x+1,y+5,14,10);
+    ctx.fillStyle=P(1); ctx.fillRect(x,y+2,TILE,4);
+    ctx.fillStyle=P(2); ctx.fillRect(x+6,y+9,4,6);
+    ctx.fillStyle=P(3); ctx.fillRect(x+3,y+7,3,3); ctx.fillRect(x+10,y+7,3,3);
+  }
+}
+
+function drawPlayer(sx,sy){
+  // simple trainer sprite, 14x14-ish, facing dir, walk bob
+  const p=game.player;
+  const bob=(p.moving && (Math.floor(p.frame/4)%2===0))?1:0;
+  const x=sx, y=sy+bob;
+  ctx.fillStyle=P(0);
+  // hat/hair
+  ctx.fillRect(x+4,y+1,8,3);
+  // face
+  ctx.fillStyle=P(2); ctx.fillRect(x+4,y+4,8,4);
+  ctx.fillStyle=P(0);
+  if(p.dir==='down'){ ctx.fillRect(x+5,y+5,2,2); ctx.fillRect(x+9,y+5,2,2); }
+  else if(p.dir==='up'){ /* back of head */ ctx.fillStyle=P(1); ctx.fillRect(x+4,y+4,8,4); }
+  else if(p.dir==='left'){ ctx.fillStyle=P(0); ctx.fillRect(x+5,y+5,2,2); }
+  else if(p.dir==='right'){ ctx.fillStyle=P(0); ctx.fillRect(x+9,y+5,2,2); }
+  // body
+  ctx.fillStyle=P(1); ctx.fillRect(x+3,y+8,10,5);
+  ctx.fillStyle=P(0); ctx.fillRect(x+3,y+8,10,1);
+  // legs
+  ctx.fillStyle=P(0);
+  if(bob){ ctx.fillRect(x+4,y+13,3,2); ctx.fillRect(x+9,y+12,3,3); }
+  else { ctx.fillRect(x+4,y+12,3,3); ctx.fillRect(x+9,y+13,3,2); }
+}
+
+function renderWorld(){
+  const p=game.player;
+  // camera centers player
+  let camX=p.px - W/2 + TILE/2;
+  let camY=p.py - H/2 + TILE/2;
+  camX=Math.max(0,Math.min(camX, MAP_W*TILE - W));
+  camY=Math.max(0,Math.min(camY, MAP_H*TILE - H));
+  clear(P(3));
+  const startTX=Math.floor(camX/TILE), startTY=Math.floor(camY/TILE);
+  for(let ty=startTY; ty<=startTY+Math.ceil(H/TILE); ty++){
+    for(let tx=startTX; tx<=startTX+Math.ceil(W/TILE); tx++){
+      drawTile(tileAt(tx,ty), tx*TILE-camX, ty*TILE-camY);
+    }
+  }
+  drawPlayer(p.px-camX, p.py-camY);
+}
+
+/* ---- Text ---- */
+function text(str, x, y, color){
+  ctx.fillStyle=color||P(0);
+  ctx.font='8px "Courier New", monospace';
+  ctx.textBaseline='top';
+  ctx.fillText(str, x, y);
+}
+function panel(x,y,w,h){
+  ctx.fillStyle=P(3); ctx.fillRect(x,y,w,h);
+  ctx.fillStyle=P(0); ctx.fillRect(x,y,w,2); ctx.fillRect(x,y+h-2,w,2);
+  ctx.fillRect(x,y,2,h); ctx.fillRect(x+w-2,y,2,h);
+}
+
+function drawDialogBox(line){
+  panel(4, H-40, W-8, 36);
+  // word-wrap
+  const words=(line||'').split(' ');
+  let lines=[], cur='';
+  for(const w of words){
+    if((cur+' '+w).trim().length>26){ lines.push(cur.trim()); cur=w; }
+    else cur+=' '+w;
+  }
+  if(cur.trim()) lines.push(cur.trim());
+  lines.slice(0,3).forEach((l,i)=> text(l, 10, H-34+i*10));
+  // blinking arrow
+  if(Math.floor(Date.now()/400)%2===0) { ctx.fillStyle=P(0); ctx.fillRect(W-14,H-12,4,4); }
+}
+
+function renderTitle(){
+  clear(P(1));
+  ctx.fillStyle=P(3); ctx.fillRect(0,30,W,2);
+  text('POCKET MONSTERS', 26, 16, P(3));
+  // big creature on title
+  drawSprite(SPRITES.Emberpup.px, SPRITES.Emberpup.colors, 30, 44, 3);
+  drawSprite(SPRITES.Leaflet.px, SPRITES.Leaflet.colors, 90, 50, 2);
+  ctx.fillStyle=P(3); ctx.font='8px "Courier New",monospace';
+  text('VERDANT  QUEST', 36, 100, P(3));
+  if(Math.floor(Date.now()/500)%2===0) text('PRESS  A  TO  START', 24, 122, P(3));
+}
+
+function renderStarter(){
+  clear(P(3));
+  panel(2,2,W-4,H-4);
+  text('Choose your partner!', 14, 10);
+  const starters=['Emberpup','Aquafin','Leaflet'];
+  const labels=['Fire','Water','Grass'];
+  for(let i=0;i<3;i++){
+    const x=10+i*50, y=30;
+    if(i===starterIndex){ ctx.fillStyle=P(2); ctx.fillRect(x-2,y-2,46,60); ctx.strokeStyle=P(0); }
+    const sp=SPRITES[SPECIES[starters[i]].sprite];
+    drawSprite(sp.px, sp.colors, x+8, y, 2);
+    text(SPECIES[starters[i]].name.slice(0,7), x, y+30, P(0));
+    text(labels[i], x+6, y+40, P(0));
+  }
+  const sel=starters[starterIndex];
+  panel(4,H-34,W-8,30);
+  text(SPECIES[sel].name+' the '+SPECIES[sel].type, 10, H-28);
+  text('◀ ▶ choose   A: confirm', 10, H-16);
+}
+
+function hpBar(x,y,w,cur,max){
+  ctx.fillStyle=P(0); ctx.fillRect(x-1,y-1,w+2,5);
+  ctx.fillStyle=P(3); ctx.fillRect(x,y,w,3);
+  const pct=Math.max(0,cur/max);
+  ctx.fillStyle = pct>0.5?P(1): (pct>0.2?P(2):P(0));
+  ctx.fillRect(x,y,Math.ceil(w*pct),3);
+}
+
+function renderBattle(){
+  clear(P(3));
+  // background bands
+  ctx.fillStyle=P(2); ctx.fillRect(0,70,W,8);
+  ctx.fillStyle=P(2); ctx.fillRect(0,20,W,4);
+  const foe=battle.enemy, me=activeMon();
+  // enemy
+  if(foe){
+    const sp=SPRITES[SPECIES[foe.key].sprite];
+    const ex = battle.intro ? W - (W-100)*Math.min(1,battle.introT/20) : 100;
+    drawSprite(sp.px, sp.colors, ex, 16, 3);
+    // enemy info box
+    panel(4,4,90,22);
+    text(foe.name, 8, 7, P(0));
+    text('Lv'+foe.lvl, 70, 7, P(0));
+    hpBar(10,20,76,foe.hp,foe.maxhp);
+  }
+  // player mon (back) — draw as colored blob facing away
+  if(me){
+    const sp=SPRITES[SPECIES[me.key].sprite];
+    drawSprite(sp.px, sp.colors, 20, 66, 3);
+    panel(W-96,64,92,30);
+    text(me.name, W-92, 67, P(0));
+    text('Lv'+me.lvl, W-30, 67, P(0));
+    hpBar(W-90,80,70,me.hp,me.maxhp);
+    text(me.hp+'/'+me.maxhp, W-90, 84, P(0));
+  }
+  // bottom menu / messages
+  if(battle.busy){
+    drawDialogBox(bmsg[0]);
+    return;
+  }
+  panel(4,H-40,W-8,36);
+  if(battle.menu==='main'){
+    const items=BATTLE_MENU;
+    for(let i=0;i<4;i++){
+      const col=i%2, row=Math.floor(i/2);
+      const x=14+col*70, y=H-34+row*14;
+      // reorder display: 0 up,1 right,2 left,3 down — but simpler: grid 2x2 indexes
+    }
+    // simple 2x2 layout matching selIndex meaning (0 TL,1 TR,2 BL,3 BR)
+    const layout=[BATTLE_MENU[0],BATTLE_MENU[1],BATTLE_MENU[2],BATTLE_MENU[3]];
+    const positions=[[14,H-34],[80,H-34],[14,H-20],[80,H-20]];
+    for(let i=0;i<4;i++){
+      const [x,y]=positions[i];
+      if(i===battle.selIndex) text('>'+layout[i], x-6, y, P(0));
+      else text(' '+layout[i], x-6, y, P(0));
+    }
+  } else if(battle.menu==='fight'){
+    const mvs=me.moves;
+    for(let i=0;i<mvs.length;i++){
+      const x=10, y=H-36+i*9;
+      const m=MOVES[mvs[i]];
+      const pre=i===battle.selIndex?'>':' ';
+      text(pre+m.name+' ['+m.type+']', x, y);
+    }
+  } else if(battle.menu==='item'){
+    const opts=[['Potion',game.bag.potion],['Super Potion',game.bag.superpotion],['Poke Ball',game.bag.ball],['Back','']];
+    for(let i=0;i<opts.length;i++){
+      const pre=i===battle.selIndex?'>':' ';
+      text(pre+opts[i][0]+(opts[i][1]!==''?' x'+opts[i][1]:''), 10, H-36+i*9);
+    }
+  } else if(battle.menu==='switch'){
+    for(let i=0;i<game.party.length;i++){
+      const m=game.party[i];
+      const pre=i===battle.selIndex?'>':' ';
+      const dead=m.hp<=0?' (FNT)':'';
+      text(pre+m.name+' L'+m.lvl+' '+m.hp+'/'+m.maxhp+dead, 8, H-37+i*8);
+    }
+  }
+}
+
+function renderMenu(){
+  renderWorld();
+  panel(W-72,4,68,H-8);
+  text('MENU', W-60, 10, P(0));
+  MENU_ITEMS.forEach((it,i)=>{
+    const pre=i===menuIndex?'>':' ';
+    text(pre+it, W-66, 26+i*14, P(0));
+  });
+  text('$'+game.money, W-66, H-16, P(0));
+}
+
+function renderParty(){
+  clear(P(3));
+  panel(2,2,W-4,H-4);
+  text('MONSTERS', 8, 6);
+  game.party.forEach((m,i)=>{
+    const y=18+i*20;
+    if(i===partyIndex){ ctx.fillStyle=P(2); ctx.fillRect(4,y-1,W-8,19); }
+    const sp=SPRITES[SPECIES[m.key].sprite];
+    // tiny icon
+    drawSprite(sp.px, sp.colors, 6, y, 1);
+    text(m.name, 24, y, P(0));
+    text('Lv'+m.lvl+' '+m.type, 24, y+9, P(0));
+    hpBar(96, y+3, 50, m.hp, m.maxhp);
+    text(m.hp+'/'+m.maxhp, 96, y+8, P(0));
+  });
+  text('B: back', 8, H-12, P(0));
+}
+
+function renderBag(){
+  clear(P(3));
+  panel(2,2,W-4,H-4);
+  text('BAG', 8, 6);
+  const items=bagItems();
+  items.forEach((it,i)=>{
+    const y=24+i*16;
+    const pre=i===bagIndex?'>':' ';
+    text(pre+it.name+'  x'+it.n, 10, y, P(0));
+  });
+  text('A: use   B: back', 8, H-14, P(0));
+}
+
+/* ---------------- Main loop ---------------- */
+function update(){
+  if(game.state===STATE.WORLD) updateWorld();
+  if(game.state===STATE.BATTLE && battle.intro){
+    battle.introT++;
+    if(battle.introT>20){ battle.intro=false; }
+  }
+  // auto-advance battle intro message handled by queue (busy until A)
+}
+function render(){
+  switch(game.state){
+    case STATE.TITLE: renderTitle(); break;
+    case STATE.STARTER: renderStarter(); break;
+    case STATE.WORLD: renderWorld(); break;
+    case STATE.MENU: renderMenu(); break;
+    case STATE.PARTY: renderParty(); break;
+    case STATE.BAG: renderBag(); break;
+    case STATE.BATTLE: renderBattle(); break;
+    case STATE.DIALOG:
+      if(prevState===STATE.WORLD || prevState===STATE.MENU) renderWorld();
+      else clear(P(3));
+      drawDialogBox(dialogQueue[0]);
+      break;
+  }
+}
+function loop(){
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
